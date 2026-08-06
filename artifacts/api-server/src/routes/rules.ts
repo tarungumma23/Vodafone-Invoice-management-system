@@ -21,7 +21,7 @@ import { simulate, type Observation } from "@workspace/rules";
 import { eq, inArray } from "drizzle-orm";
 import type { Request } from "express";
 import { ApiError, h, iso, isoOrNull, NOW, str, toEur, round2 } from "../lib/http";
-import { requireWrite, visibleMarkets } from "../middlewares/context";
+import { requireRoutePermission, requireWrite, visibleMarkets } from "../middlewares/context";
 import { ruleDto } from "../lib/mappers";
 import { writeAudit, writeTimeline } from "../lib/audit";
 
@@ -160,6 +160,7 @@ router.get("/rules/:ruleId", h(async (req, res) => {
 
 router.post("/rules", h(async (req, res) => {
   requireWrite(req);
+  requireRoutePermission(req, "/rules");
   requirePersona(req, MANAGE_PERSONAS, "a rule manager");
   const body = CreateRuleBody.parse(req.body);
   const existing = await db.select().from(rules);
