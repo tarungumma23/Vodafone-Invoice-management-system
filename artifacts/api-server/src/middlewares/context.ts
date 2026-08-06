@@ -59,6 +59,17 @@ export function requireWrite(req: Request): void {
   }
 }
 
+/** Server-side mirror of the nav gating: persona must hold the route permission. */
+export function requireRoutePermission(req: Request, route: string): void {
+  if (!req.ctx.permissions.includes(`route:${route}`)) {
+    throw new ApiError(
+      403,
+      "Your persona does not have access to this area",
+      `${req.ctx.personaLabel} lacks ${route} access — switch persona to continue`,
+    );
+  }
+}
+
 /** Restricts an entity's market to the persona scope. */
 export function assertMarketVisible(req: Request, market: string | null | undefined): void {
   if (market && !req.ctx.markets.includes(market)) {

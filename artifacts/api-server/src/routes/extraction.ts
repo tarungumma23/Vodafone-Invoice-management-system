@@ -4,9 +4,10 @@ import { ValidateOcrBody } from "@workspace/api-zod";
 import type { ExtractionWorkspace, ChecklistItem } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import { ApiError, h, NOW } from "../lib/http";
-import { requireWrite, assertMarketVisible } from "../middlewares/context";
+import { requireWrite, requireRoutePermission, assertMarketVisible } from "../middlewares/context";
 import { docDto, fieldDto } from "../lib/mappers";
 import { writeAudit, writeTimeline } from "../lib/audit";
+import { createInvoiceFromDocument, completeBatchIfDone } from "../lib/simulation";
 
 const router: IRouter = Router();
 
@@ -56,6 +57,7 @@ router.get("/documents/:documentId/extraction", h(async (req, res) => {
 
 router.post("/ocr/validate", h(async (req, res) => {
   requireWrite(req);
+  requireRoutePermission(req, "/validation");
   const body = ValidateOcrBody.parse(req.body);
   const [doc] = await db.select().from(sourceDocuments).where(eq(sourceDocuments.id, body.documentId));
   if (!doc) throw new ApiError(404, `Document ${body.documentId} not found`);
@@ -124,10 +126,18 @@ router.post("/ocr/validate", h(async (req, res) => {
     })
     .where(eq(sourceDocuments.id, doc.id));
 
-  if (extractionStatus === "VALIDATED" && doc.invoiceKey) {
-    const [inv] = await db.select().from(invoices).where(eq(invoices.invoiceKey, doc.invoiceKey));
-    if (inv && inv.status === "IN_VALIDATION") {
-      await db.update(invoices).set({ status: "VALIDATED" }).where(eq(invoices.invoiceKey, inv.invoiceKey));
+  if (extractionStatus === "VALIDATED") {
+    if (doc.invoiceKey) {
+      const [inv] = await db.select().from(invoices).where(eq(invoices.invoiceKey, doc.invoiceKey));
+      if (inv && inv.status === "IN_VALIDATION") {
+        await db.update(invoices).set({ status: "VALIDATED" }).where(eq(invoices.invoiceKey, inv.invoiceKey));
+      }
+      await completeBatchIfDone(req, doc.uploadId, doc.invoiceKey);
+    } else {
+      // A trusted submission with no linked invoice creates one — this is the
+      // manual-entry path: upload → OCR extraction → validation → invoice.
+      const invoiceKey = await createInvoiceFromDocument(req, doc);
+      await completeBatchIfDone(req, doc.uploadId, invoiceKey);
     }
   }
 

@@ -5,9 +5,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { AccessNotice } from "@/components/access-notice";
 
 export default function Audit() {
   const { data: page, isLoading, error } = useListAuditEvents({ pageSize: 50 });
+
+  if ((error as { status?: number } | null)?.status === 403)
+    return <AccessNotice required="Auditor or Platform Admin" />;
 
   return (
     <div className="p-6 max-w-[1600px] mx-auto space-y-6">

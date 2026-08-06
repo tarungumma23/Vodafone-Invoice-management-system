@@ -20,6 +20,8 @@ const ALL_ROUTES = [
   "/cockpit",
   "/my-work",
   "/uploads",
+  "/mappings",
+  "/validation",
   "/invoices",
   "/reconciliation",
   "/exceptions",
@@ -66,7 +68,7 @@ export const personaMetas: PersonaMeta[] = [
     scopeNote: "All markets, intake scope",
     markets: ["DE", "UK"],
     readOnly: false,
-    permissions: [...routes("/my-work", "/uploads", "/invoices"), "uploads:manage", "ocr:validate"],
+    permissions: [...routes("/my-work", "/uploads", "/validation", "/invoices"), "uploads:manage", "ocr:validate"],
   },
   {
     persona: "ANALYST",
@@ -126,7 +128,7 @@ export const personaMetas: PersonaMeta[] = [
     scopeNote: "All markets, mapping and DQ",
     markets: ["DE", "UK"],
     readOnly: false,
-    permissions: [...routes("/my-work", "/uploads", "/invoices", "/sites"), "mappings:manage"],
+    permissions: [...routes("/my-work", "/uploads", "/mappings", "/validation", "/invoices", "/sites"), "mappings:manage"],
   },
   {
     persona: "ADMIN",

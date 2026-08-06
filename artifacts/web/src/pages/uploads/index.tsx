@@ -101,7 +101,10 @@ export default function Uploads() {
           variant: "destructive",
         });
       } else {
-        toast({ title: "Upload received", description: `${created.id} queued for parsing.` });
+        toast({
+          title: "Upload processed",
+          description: `${created.id}: 1 document is ready for review in OCR Validation.`,
+        });
       }
       setDetailId(created.id);
     } catch (e: any) {

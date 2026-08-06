@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { AccessNotice } from "@/components/access-notice";
 
 export default function Admin() {
   const { data: admin, isLoading, error } = useGetAdminOverview();
@@ -15,6 +16,8 @@ export default function Admin() {
   const { toast } = useToast();
 
   if (isLoading) return <div className="p-8">Loading administration panel...</div>;
+  if ((error as { status?: number } | null)?.status === 403)
+    return <AccessNotice required="Platform Admin (or Auditor, read-only)" />;
   if (error || !admin) return <div className="p-8">Error loading data.</div>;
 
   return (

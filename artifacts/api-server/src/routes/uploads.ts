@@ -5,9 +5,11 @@ import type { DqMatrix, UploadBatch, UploadDetail } from "@workspace/api-zod";
 import { eq, inArray } from "drizzle-orm";
 import type { Request } from "express";
 import { ApiError, h, iso, NOW, round2, str } from "../lib/http";
-import { requireWrite, visibleMarkets, assertMarketVisible } from "../middlewares/context";
+import { requireWrite, requireRoutePermission, visibleMarkets, assertMarketVisible } from "../middlewares/context";
+import { mappingDecisions } from "@workspace/db";
 import { uploadDto, docDto } from "../lib/mappers";
 import { writeAudit } from "../lib/audit";
+import { simulateExtraction } from "../lib/simulation";
 
 const router: IRouter = Router();
 
@@ -77,6 +79,7 @@ router.get("/uploads/:uploadId", h(async (req, res) => {
 
 router.post("/uploads", h(async (req, res) => {
   requireWrite(req);
+  requireRoutePermission(req, "/uploads");
   const body = CreateUploadBody.parse(req.body);
   assertMarketVisible(req, body.market);
   const now = NOW();
@@ -150,18 +153,38 @@ router.post("/uploads", h(async (req, res) => {
     after: { fileName: body.fileName, source: body.source, status: row.status },
     reason: isDup ? "Duplicate hash detected" : null,
   });
+  // Demo pipeline: parse + OCR-extract immediately so the batch is testable.
+  if (!isDup) await simulateExtraction(req, id);
   const [inserted] = await db.select().from(uploadBatches).where(eq(uploadBatches.id, id));
   res.status(201).json(uploadDto(inserted!));
 }));
 
 router.post("/uploads/:uploadId/retry", h(async (req, res) => {
   requireWrite(req);
+  requireRoutePermission(req, "/uploads");
   const uploadId = req.params.uploadId as string;
   const [batch] = await db.select().from(uploadBatches).where(eq(uploadBatches.id, uploadId));
   if (!batch) throw new ApiError(404, `Upload ${uploadId} not found`);
   assertMarketVisible(req, batch.market);
   if (!["FAILED", "QUARANTINED"].includes(batch.status)) {
     throw new ApiError(422, `Only failed or quarantined batches can be retried (status: ${batch.status})`);
+  }
+  // Idempotency guard stays authoritative: duplicates are never reprocessed.
+  if (batch.duplicateOfId) {
+    throw new ApiError(
+      409,
+      "Duplicate batches cannot be reprocessed",
+      `Content hash matches ${batch.duplicateOfId} — discard this batch or upload a corrected file`,
+    );
+  }
+  // Mapping quarantines are released by resolving identifiers, not by retrying.
+  const openDecisions = await db.select().from(mappingDecisions).where(eq(mappingDecisions.uploadId, uploadId));
+  if (openDecisions.some((d) => d.status === "UNRESOLVED")) {
+    throw new ApiError(
+      409,
+      "Batch is quarantined on identifier mapping",
+      "Resolve the open identifiers in Mapping Studio to release this batch",
+    );
   }
   const now = NOW();
   const lineage = [
@@ -180,6 +203,8 @@ router.post("/uploads/:uploadId/retry", h(async (req, res) => {
     before: { status: batch.status },
     after: { status: "PROCESSING" },
   });
+  // Reprocessing succeeds on retry: a fresh document lands in the OCR queue.
+  await simulateExtraction(req, uploadId);
   res.json(await uploadDetail(uploadId));
 }));
 

@@ -16,10 +16,13 @@ both compile against the generated types.
 - The orval config (`lib/api-spec/orval.config.ts`) contains a required workaround pinning
   output to zod v3-compatible schemas. If codegen output suddenly fails to compile against
   zod, check that config first — do not "fix" the generated files by hand.
-- `useDates: true` is set: every date/date-time DTO field is typed `Date`, and client zod
-  schemas use `z.coerce.date()`. Server mappers must emit `Date` objects (JSON serialization
+- `useDates: true` applies to **lib/api-zod only**: its DTO date fields are typed `Date`
+  (`z.coerce.date()`), and server mappers must emit `Date` objects (JSON serialization
   produces ISO strings on the wire). DB jsonb blobs, by contrast, store ISO **strings** —
   convert at the mapper boundary, never cast jsonb payload types straight to DTO types.
+- `lib/api-client-react` (the React Query hooks the web app consumes) does **not** use
+  `useDates`: its DTO date fields are ISO **strings**. Web pages must `new Date(x)` before
+  calling date methods — assuming `Date` there causes TS2339/TS2345 batches.
 
 **Why:** mixing the wire/DTO boundary (Date) with the jsonb storage boundary (string) caused
 ~38 type errors in one pass; the split above is the invariant that prevents recurrence.

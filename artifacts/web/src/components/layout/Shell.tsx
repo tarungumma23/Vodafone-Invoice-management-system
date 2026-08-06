@@ -1,6 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { useGetSession, useListNotifications, useUpdateNotification } from "@workspace/api-client-react";
-import { Bell, HelpCircle, LogOut, Menu, UserCircle, Search, Home, Upload, FileText, CheckSquare, Briefcase, FileSpreadsheet, MapPin, Building2, ShieldAlert, Scale, Settings2, Activity, Users } from "lucide-react";
+import { Bell, HelpCircle, LogOut, Menu, UserCircle, Search, Home, Upload, FileText, CheckSquare, Briefcase, FileSpreadsheet, MapPin, Building2, ShieldAlert, Scale, Settings2, Activity, Users, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -41,7 +41,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 </Button>
               </SheetTrigger>
               <SheetContent side="left" className="w-64 p-0 bg-white text-zinc-900 border-r-zinc-200">
-                <MobileNav currentPath={location} />
+                <MobileNav currentPath={location} permissions={session.scopes.permissions} />
               </SheetContent>
             </Sheet>
           </div>
@@ -107,7 +107,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex w-64 flex-col border-r bg-white">
           <ScrollArea className="flex-1 py-4">
-            <DesktopNav currentPath={location} />
+            <DesktopNav currentPath={location} permissions={session.scopes.permissions} />
           </ScrollArea>
         </aside>
 
@@ -167,15 +167,24 @@ const navGroups = [
     title: "Administration",
     items: [
       { title: "Traceability", href: "/traceability", icon: Activity },
-      { title: "Admin & Audit", href: "/admin", icon: Users },
+      { title: "Admin", href: "/admin", icon: Users },
+      { title: "Audit Log", href: "/audit", icon: ScrollText },
     ]
   }
 ];
 
-function NavItems({ currentPath }: { currentPath: string }) {
+function NavItems({ currentPath, permissions }: { currentPath: string; permissions: string[] }) {
+  // Personas only see the screens their route permissions allow.
+  const perms = new Set(permissions);
+  const visibleGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: perms.size === 0 ? group.items : group.items.filter((item) => perms.has(`route:${item.href}`)),
+    }))
+    .filter((group) => group.items.length > 0);
   return (
     <div className="space-y-6">
-      {navGroups.map((group, i) => (
+      {visibleGroups.map((group, i) => (
         <div key={i} className="px-3">
           <h4 className="mb-2 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {group.title}
@@ -203,14 +212,14 @@ function NavItems({ currentPath }: { currentPath: string }) {
   );
 }
 
-function DesktopNav({ currentPath }: { currentPath: string }) {
-  return <NavItems currentPath={currentPath} />;
+function DesktopNav({ currentPath, permissions }: { currentPath: string; permissions: string[] }) {
+  return <NavItems currentPath={currentPath} permissions={permissions} />;
 }
 
-function MobileNav({ currentPath }: { currentPath: string }) {
+function MobileNav({ currentPath, permissions }: { currentPath: string; permissions: string[] }) {
   return (
     <ScrollArea className="h-full py-6">
-      <NavItems currentPath={currentPath} />
+      <NavItems currentPath={currentPath} permissions={permissions} />
     </ScrollArea>
   );
 }

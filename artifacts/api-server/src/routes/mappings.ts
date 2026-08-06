@@ -12,9 +12,10 @@ import { SaveMappingTemplateBody, ResolveMappingDecisionBody } from "@workspace/
 import type { MappingWorkspace, MappingColumn, MappingTargetField } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import { ApiError, h, NOW } from "../lib/http";
-import { requireWrite, assertMarketVisible } from "../middlewares/context";
+import { requireWrite, requireRoutePermission, assertMarketVisible } from "../middlewares/context";
 import { uploadDto, templateDto, decisionDto } from "../lib/mappers";
 import { writeAudit } from "../lib/audit";
+import { releaseMappedBatchIfResolved } from "../lib/simulation";
 
 const router: IRouter = Router();
 
@@ -56,6 +57,7 @@ router.get("/uploads/:uploadId/mapping", h(async (req, res) => {
 
 router.post("/mapping-templates", h(async (req, res) => {
   requireWrite(req);
+  requireRoutePermission(req, "/mappings");
   const body = SaveMappingTemplateBody.parse(req.body);
   const [ws] = await db
     .select()
@@ -122,6 +124,7 @@ router.post("/mapping-templates", h(async (req, res) => {
 
 router.post("/mapping-decisions", h(async (req, res) => {
   requireWrite(req);
+  requireRoutePermission(req, "/mappings");
   const body = ResolveMappingDecisionBody.parse(req.body);
   const [decision] = await db
     .select()
@@ -165,6 +168,9 @@ router.post("/mapping-decisions", h(async (req, res) => {
     before: { sourceValue: decision.sourceValue, status: "UNRESOLVED" },
     after: { targetKey: body.targetKey, targetLabel },
   });
+  // When the last identifier is resolved, the batch is released and its
+  // preview rows are ingested as real invoices.
+  await releaseMappedBatchIfResolved(req, decision.uploadId);
   const [updated] = await db.select().from(mappingDecisions).where(eq(mappingDecisions.id, decision.id));
   res.json(decisionDto(updated!));
 }));
