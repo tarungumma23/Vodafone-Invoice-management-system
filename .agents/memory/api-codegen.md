@@ -23,3 +23,6 @@ both compile against the generated types.
 
 **Why:** mixing the wire/DTO boundary (Date) with the jsonb storage boundary (string) caused
 ~38 type errors in one pass; the split above is the invariant that prevents recurrence.
+
+## Orval query options quirk
+Generated hooks' query-options type requires an explicit `queryKey` whenever any query option (e.g. `enabled`) is passed — include the matching generated key fn or typecheck fails.

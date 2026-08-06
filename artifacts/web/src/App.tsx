@@ -6,6 +6,7 @@ import { Route, Switch, Router as WouterRouter, useLocation } from 'wouter';
 import { Shell } from '@/components/layout/Shell';
 import { useGetSession } from '@workspace/api-client-react';
 import { Loader2 } from 'lucide-react';
+import { useEffect } from 'react';
 
 // Placeholders for all pages - to be implemented
 import Login from '@/pages/login';
@@ -13,7 +14,9 @@ import AccessDenied from '@/pages/access-denied';
 import Cockpit from '@/pages/cockpit';
 import MyWork from '@/pages/my-work';
 import Uploads from '@/pages/uploads/index';
+import Mappings from '@/pages/mappings/index';
 import MappingDetail from '@/pages/mappings/detail';
+import Validation from '@/pages/validation/index';
 import ValidationDetail from '@/pages/validation/detail';
 import Invoices from '@/pages/invoices/index';
 import InvoiceDetail from '@/pages/invoices/detail';
@@ -47,6 +50,21 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
   const { data: session, isLoading, error } = useGetSession();
 
+  const onLogin = location === '/login';
+  const noSession = !isLoading && (!session || !!error);
+  const rootRedirect = !isLoading && !!session && !error && location === '/';
+
+  // Redirects must happen in an effect, not during render. This hook must run
+  // on every render (before any early return) to keep the hook order stable.
+  useEffect(() => {
+    if (onLogin) return;
+    if (noSession) {
+      setLocation('/login');
+    } else if (rootRedirect) {
+      setLocation(session?.defaultRoute || '/cockpit', { replace: true });
+    }
+  }, [onLogin, noSession, rootRedirect, session, setLocation]);
+
   if (isLoading) {
     return (
       <div className="min-h-screen w-full flex flex-col items-center justify-center bg-background">
@@ -58,19 +76,12 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
 
   // The login screen (SC-01) doubles as the persona switcher in this demo,
   // so it always renders bare — even when a session already exists.
-  if (location === '/login') {
+  if (onLogin) {
     return <>{children}</>;
   }
 
-  // If no session and not on login page, redirect to login
-  if (!session || error) {
-    setLocation('/login');
-    return null;
-  }
-
-  // Root path resolves to the persona's default landing screen
-  if (location === '/') {
-    setLocation(session.defaultRoute || '/cockpit');
+  // Render nothing while a redirect (to /login or the default route) is in flight
+  if (noSession || rootRedirect) {
     return null;
   }
 
@@ -90,7 +101,9 @@ function Router() {
         <Route path="/my-work" component={MyWork} />
         
         <Route path="/uploads" component={Uploads} />
+        <Route path="/mappings" component={Mappings} />
         <Route path="/mappings/:uploadId" component={MappingDetail} />
+        <Route path="/validation" component={Validation} />
         <Route path="/validation/:documentId" component={ValidationDetail} />
         
         <Route path="/invoices" component={Invoices} />
