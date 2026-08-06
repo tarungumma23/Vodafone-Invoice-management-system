@@ -2,21 +2,39 @@ openapi: 3.1.0
 info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
-  version: 0.1.0
-  description: API specification
+  version: 3.2.2
+  description: >
+    Invoice & Billing (I&B) — Energy Spend and Invoicing Intelligence API.
+    Implements the frontend-to-API binding map (spec section 8.5) for screens SC-01..SC-18.
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: session
+  - name: cockpit
+  - name: mywork
+  - name: uploads
+  - name: mappings
+  - name: ocr
+  - name: invoices
+  - name: reconciliation
+  - name: exceptions
+  - name: disputes
+  - name: recoveries
+  - name: sites
+  - name: suppliers
+  - name: rules
+  - name: traceability
+  - name: admin
+  - name: notifications
+  - name: reference
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +42,1181 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /session:
+    get:
+      operationId: getSession
+      tags: [session]
+      summary: Current demo identity session (persona, scopes, environment)
+      responses:
+        "200":
+          description: Session info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfo"
+  /session/persona:
+    post:
+      operationId: setPersona
+      tags: [session]
+      summary: Switch the active persona (demo identity adapter; real deployment uses enterprise OIDC)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonaSelection"
+      responses:
+        "200":
+          description: Updated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfo"
+  /cockpit:
+    get:
+      operationId: getCockpit
+      tags: [cockpit]
+      summary: Executive cockpit summary (SC-02)
+      parameters:
+        - name: market
+          in: query
+          schema: { type: string }
+        - name: supplierId
+          in: query
+          schema: { type: string }
+        - name: periodFrom
+          in: query
+          schema: { type: string, format: date }
+        - name: periodTo
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: Cockpit summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CockpitSummary"
+        "403":
+          description: No access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /my-work:
+    get:
+      operationId: getMyWork
+      tags: [mywork]
+      summary: Personal queue for the active persona (SC-03)
+      responses:
+        "200":
+          description: My work summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyWorkSummary"
+  /uploads:
+    get:
+      operationId: listUploads
+      tags: [uploads]
+      summary: List upload batches and ingestion runs (SC-04)
+      parameters:
+        - name: market
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: source
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Upload batches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UploadBatch"
+    post:
+      operationId: createUpload
+      tags: [uploads]
+      summary: Register a manual upload (SC-04)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadInput"
+      responses:
+        "201":
+          description: Created upload batch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadBatch"
+        "409":
+          description: Duplicate file hash (idempotent handling)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /uploads/dq-matrix:
+    get:
+      operationId: getUploadDqMatrix
+      tags: [uploads]
+      summary: Data-quality matrix by source (SC-04/SC-18)
+      responses:
+        "200":
+          description: DQ matrix
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DqMatrix"
+  /uploads/{uploadId}:
+    get:
+      operationId: getUpload
+      tags: [uploads]
+      summary: Upload batch detail with documents, errors and lineage (SC-04)
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Upload detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /uploads/{uploadId}/retry:
+    post:
+      operationId: retryUpload
+      tags: [uploads]
+      summary: Retry a failed upload/ingestion run (SC-04)
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Upload after retry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadBatch"
+  /uploads/{uploadId}/mapping:
+    get:
+      operationId: getMappingWorkspace
+      tags: [mappings]
+      summary: Mapping studio workspace for an upload (SC-05)
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Mapping workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MappingWorkspace"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /mapping-templates:
+    post:
+      operationId: saveMappingTemplate
+      tags: [mappings]
+      summary: Save or version a supplier mapping template (SC-05)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MappingTemplateInput"
+      responses:
+        "201":
+          description: Saved template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MappingTemplate"
+  /mapping-decisions:
+    post:
+      operationId: resolveMappingDecision
+      tags: [mappings]
+      summary: Resolve a source identifier to a governed VEB key (SC-05)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MappingDecisionInput"
+      responses:
+        "200":
+          description: Updated decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MappingDecision"
+  /documents/{documentId}/extraction:
+    get:
+      operationId: getExtractionWorkspace
+      tags: [ocr]
+      summary: OCR validation workspace for a document (SC-06)
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Extraction workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionWorkspace"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /ocr/validate:
+    post:
+      operationId: validateOcr
+      tags: [ocr]
+      summary: Persist OCR field corrections / submit trusted result (SC-06)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OcrValidationInput"
+      responses:
+        "200":
+          description: Updated extraction workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractionWorkspace"
+  /invoices:
+    get:
+      operationId: listInvoices
+      tags: [invoices]
+      summary: Search and page the invoice portfolio (SC-07)
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: market
+          in: query
+          schema: { type: string }
+        - name: supplierId
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: invoiceType
+          in: query
+          schema: { type: string }
+        - name: siteId
+          in: query
+          schema: { type: string }
+        - name: hasExceptions
+          in: query
+          schema: { type: boolean }
+        - name: periodFrom
+          in: query
+          schema: { type: string, format: date }
+        - name: periodTo
+          in: query
+          schema: { type: string, format: date }
+        - name: sort
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200 }
+      responses:
+        "200":
+          description: Paged invoices
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoicePage"
+  /invoices/summary:
+    get:
+      operationId: getInvoiceKpis
+      tags: [invoices]
+      summary: Invoice portfolio KPI strip (SC-07)
+      parameters:
+        - name: market
+          in: query
+          schema: { type: string }
+        - name: supplierId
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Invoice KPIs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceKpis"
+  /invoices/{invoiceKey}:
+    get:
+      operationId: getInvoice
+      tags: [invoices]
+      summary: Full invoice detail (SC-08)
+      parameters:
+        - name: invoiceKey
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Invoice detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /reconciliations/{invoiceKey}:
+    get:
+      operationId: getReconciliation
+      tags: [reconciliation]
+      summary: Reconciliation report for an invoice (SC-09)
+      parameters:
+        - name: invoiceKey
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Reconciliation report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconciliationReport"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /reconciliations/run:
+    post:
+      operationId: runReconciliation
+      tags: [reconciliation]
+      summary: Execute governed checks for an invoice (SC-09)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReconciliationRunInput"
+      responses:
+        "200":
+          description: Fresh reconciliation report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconciliationReport"
+  /exceptions:
+    get:
+      operationId: listExceptions
+      tags: [exceptions]
+      summary: Prioritised exception queue (SC-10)
+      parameters:
+        - name: market
+          in: query
+          schema: { type: string }
+        - name: severity
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: ruleId
+          in: query
+          schema: { type: string }
+        - name: assignee
+          in: query
+          schema: { type: string }
+        - name: supplierId
+          in: query
+          schema: { type: string }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: sort
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200 }
+      responses:
+        "200":
+          description: Paged exceptions with ageing and value-at-risk
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionPage"
+  /exceptions/summary:
+    get:
+      operationId: getExceptionSummary
+      tags: [exceptions]
+      summary: Exception aggregates for cockpit and workbench (SC-02/SC-10)
+      parameters:
+        - name: market
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Exception summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionSummary"
+  /exceptions/{exceptionId}:
+    get:
+      operationId: getException
+      tags: [exceptions]
+      summary: Exception case detail (SC-11)
+      parameters:
+        - name: exceptionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Exception detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+    patch:
+      operationId: updateException
+      tags: [exceptions]
+      summary: Transition, assign or edit an exception (SC-10/SC-11)
+      parameters:
+        - name: exceptionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExceptionUpdate"
+      responses:
+        "200":
+          description: Updated exception detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionDetail"
+        "409":
+          description: Invalid state transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /exceptions/{exceptionId}/comments:
+    post:
+      operationId: addExceptionComment
+      tags: [exceptions]
+      summary: Comment on a case (SC-11)
+      parameters:
+        - name: exceptionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseCommentInput"
+      responses:
+        "201":
+          description: Created comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseComment"
+  /exceptions/{exceptionId}/evidence:
+    post:
+      operationId: addExceptionEvidence
+      tags: [exceptions]
+      summary: Attach evidence to a case (SC-11)
+      parameters:
+        - name: exceptionId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvidenceInput"
+      responses:
+        "201":
+          description: Created evidence object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidenceObject"
+  /disputes:
+    get:
+      operationId: listDisputes
+      tags: [disputes]
+      summary: List supplier disputes (SC-12/SC-13)
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: supplierId
+          in: query
+          schema: { type: string }
+        - name: market
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Disputes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Dispute"
+    post:
+      operationId: createDispute
+      tags: [disputes]
+      summary: Assemble a dispute from exception cases (SC-12)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisputeInput"
+      responses:
+        "201":
+          description: Created dispute
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisputeDetail"
+  /disputes/{disputeId}:
+    get:
+      operationId: getDispute
+      tags: [disputes]
+      summary: Dispute pack detail (SC-12)
+      parameters:
+        - name: disputeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Dispute detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisputeDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+    patch:
+      operationId: updateDispute
+      tags: [disputes]
+      summary: Edit narrative or execute an approval/submission action (SC-12)
+      parameters:
+        - name: disputeId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisputeUpdate"
+      responses:
+        "200":
+          description: Updated dispute detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisputeDetail"
+        "409":
+          description: Invalid action (e.g. self-approval blocked)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /evidence-packs:
+    post:
+      operationId: generateEvidencePack
+      tags: [disputes]
+      summary: Generate a reproducible, versioned evidence pack (SC-12)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvidencePackInput"
+      responses:
+        "201":
+          description: Generated pack
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidencePack"
+  /recoveries:
+    get:
+      operationId: getRecoveryLedger
+      tags: [recoveries]
+      summary: Recovery ledger with funnel and ageing (SC-13)
+      parameters:
+        - name: market
+          in: query
+          schema: { type: string }
+        - name: supplierId
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Recovery ledger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryLedger"
+    post:
+      operationId: createRecovery
+      tags: [recoveries]
+      summary: Record a credit/rebill/write-off outcome (SC-13)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryInput"
+      responses:
+        "201":
+          description: Created recovery
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recovery"
+        "409":
+          description: Ledger invariant violated (recovered <= disputed <= detected)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /recoveries/summary:
+    get:
+      operationId: getRecoverySummary
+      tags: [recoveries]
+      summary: Detected/disputed/recovered aggregates (SC-02/SC-13)
+      parameters:
+        - name: market
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Recovery summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoverySummary"
+  /recoveries/{recoveryId}:
+    patch:
+      operationId: updateRecovery
+      tags: [recoveries]
+      summary: Confirm, reconcile or adjust a recovery (SC-13)
+      parameters:
+        - name: recoveryId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryUpdate"
+      responses:
+        "200":
+          description: Updated recovery
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recovery"
+        "409":
+          description: Invariant or approval violation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /sites:
+    get:
+      operationId: listSites
+      tags: [sites]
+      summary: Site directory (SC-14 navigation)
+      parameters:
+        - name: market
+          in: query
+          schema: { type: string }
+        - name: search
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Sites
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SiteSummary"
+  /sites/{siteId}:
+    get:
+      operationId: getSite
+      tags: [sites]
+      summary: Site 360 detail (SC-14)
+      parameters:
+        - name: siteId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Site detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /suppliers:
+    get:
+      operationId: listSuppliers
+      tags: [suppliers]
+      summary: Supplier directory (SC-15 navigation)
+      parameters:
+        - name: market
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Suppliers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SupplierSummary"
+  /suppliers/{supplierId}:
+    get:
+      operationId: getSupplier
+      tags: [suppliers]
+      summary: Supplier 360 detail (SC-15)
+      parameters:
+        - name: supplierId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Supplier detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /rules:
+    get:
+      operationId: listRules
+      tags: [rules]
+      summary: Rule library (SC-16)
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: search
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RuleDefinition"
+    post:
+      operationId: createRule
+      tags: [rules]
+      summary: Draft a new rule (SC-16)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleInput"
+      responses:
+        "201":
+          description: Created rule detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleDetail"
+  /rules/{ruleId}:
+    get:
+      operationId: getRule
+      tags: [rules]
+      summary: Rule detail with versions, tests, executions, monitoring (SC-16)
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Rule detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+    patch:
+      operationId: updateRule
+      tags: [rules]
+      summary: Edit a draft rule version (SC-16)
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleUpdate"
+      responses:
+        "200":
+          description: Updated rule detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleDetail"
+        "409":
+          description: Only draft versions are editable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /rules/{ruleId}/tests:
+    post:
+      operationId: addRuleTest
+      tags: [rules]
+      summary: Add a rule test case (SC-16)
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleTestInput"
+      responses:
+        "201":
+          description: Created test case
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleTestCase"
+  /rules/{ruleId}/simulate:
+    post:
+      operationId: simulateRule
+      tags: [rules]
+      summary: Simulate a rule against representative data (SC-16)
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleSimulationInput"
+      responses:
+        "200":
+          description: Simulation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleSimulationResult"
+  /rules/{ruleId}/transition:
+    post:
+      operationId: transitionRule
+      tags: [rules]
+      summary: Submit/approve/reject/activate/rollback a rule version (SC-16)
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleTransitionInput"
+      responses:
+        "200":
+          description: Updated rule detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleDetail"
+        "409":
+          description: Governance violation (e.g. self-approval blocked)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /traceability:
+    get:
+      operationId: getTraceability
+      tags: [traceability]
+      summary: Requirement coverage matrix (SC-17)
+      parameters:
+        - name: priority
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Traceability report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceabilityReport"
+  /requirements/traces:
+    post:
+      operationId: addTraceLink
+      tags: [traceability]
+      summary: Link an artefact to a requirement (SC-17)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TraceLinkInput"
+      responses:
+        "201":
+          description: Updated requirement trace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequirementTrace"
+  /admin/overview:
+    get:
+      operationId: getAdminOverview
+      tags: [admin]
+      summary: Administration configuration surfaces (SC-18)
+      responses:
+        "200":
+          description: Admin overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminOverview"
+        "403":
+          description: No access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /admin/users/{userId}:
+    patch:
+      operationId: updateAdminUser
+      tags: [admin]
+      summary: Change a user's roles/scopes (SC-18, reason required)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserScopeUpdate"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "403":
+          description: No access
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+  /audit:
+    get:
+      operationId: listAuditEvents
+      tags: [admin]
+      summary: Search immutable audit history (SC-18)
+      parameters:
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: entityType
+          in: query
+          schema: { type: string }
+        - name: entityId
+          in: query
+          schema: { type: string }
+        - name: actor
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200 }
+      responses:
+        "200":
+          description: Paged audit events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+  /notifications:
+    get:
+      operationId: listNotifications
+      tags: [notifications]
+      summary: Notifications for the active persona (shell/SC-03)
+      responses:
+        "200":
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AppNotification"
+  /notifications/{notificationId}:
+    patch:
+      operationId: updateNotification
+      tags: [notifications]
+      summary: Mark read / snooze a notification
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationUpdate"
+      responses:
+        "200":
+          description: Updated notification
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppNotification"
+  /markets:
+    get:
+      operationId: listMarkets
+      tags: [reference]
+      summary: Governed market reference data
+      responses:
+        "200":
+          description: Markets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Market"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +1226,1784 @@ components:
           type: string
       required:
         - status
-
+    ApiErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        correlationId: { type: ["string", "null"] }
+        reason: { type: ["string", "null"] }
+    Persona:
+      type: string
+      enum:
+        - EXECUTIVE
+        - MARKET_MANAGER
+        - VALIDATOR
+        - ANALYST
+        - FINANCE
+        - PROCUREMENT
+        - RULE_MANAGER
+        - RULE_APPROVER
+        - DATA_STEWARD
+        - ADMIN
+        - AUDITOR
+    PersonaOption:
+      type: object
+      required: [persona, label, description, defaultRoute, scopeNote]
+      properties:
+        persona: { $ref: "#/components/schemas/Persona" }
+        label: { type: string }
+        description: { type: string }
+        defaultRoute: { type: string }
+        scopeNote: { type: string }
+    SessionUser:
+      type: object
+      required: [id, name, email, initials]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string }
+        initials: { type: string }
+    SessionScopes:
+      type: object
+      required: [markets, readOnly, permissions]
+      properties:
+        markets:
+          type: array
+          items: { type: string }
+        readOnly: { type: boolean }
+        permissions:
+          type: array
+          items: { type: string }
+    SessionEnvironment:
+      type: object
+      required: [name, version, dataRefreshedAt]
+      properties:
+        name: { type: string }
+        version: { type: string }
+        dataRefreshedAt: { type: string, format: date-time }
+    SessionInfo:
+      type: object
+      required: [user, persona, personaLabel, defaultRoute, scopes, availablePersonas, environment]
+      properties:
+        user: { $ref: "#/components/schemas/SessionUser" }
+        persona: { $ref: "#/components/schemas/Persona" }
+        personaLabel: { type: string }
+        defaultRoute: { type: string }
+        scopes: { $ref: "#/components/schemas/SessionScopes" }
+        availablePersonas:
+          type: array
+          items: { $ref: "#/components/schemas/PersonaOption" }
+        environment: { $ref: "#/components/schemas/SessionEnvironment" }
+    PersonaSelection:
+      type: object
+      required: [persona]
+      properties:
+        persona: { $ref: "#/components/schemas/Persona" }
+    KpiValue:
+      type: object
+      required: [key, label, value]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        value: { type: number }
+        unit: { type: ["string", "null"] }
+        currency: { type: ["string", "null"] }
+        deltaPct: { type: ["number", "null"] }
+        status: { type: ["string", "null"] }
+        drillRoute: { type: ["string", "null"] }
+        tooltip: { type: ["string", "null"] }
+    FunnelStage:
+      type: object
+      required: [stage, label, count, value]
+      properties:
+        stage: { type: string }
+        label: { type: string }
+        count: { type: integer }
+        value: { type: number }
+    TrendPoint:
+      type: object
+      required: [period, spend, expected, variance]
+      properties:
+        period: { type: string }
+        spend: { type: number }
+        expected: { type: number }
+        variance: { type: number }
+    HeatmapCell:
+      type: object
+      required: [market, ruleId, ruleName, exceptionCount, value]
+      properties:
+        market: { type: string }
+        ruleId: { type: string }
+        ruleName: { type: string }
+        exceptionCount: { type: integer }
+        value: { type: number }
+    MarketPerformance:
+      type: object
+      required: [market, marketName, spend, variance, exceptionCount, recoveredValue, dqScore, currency]
+      properties:
+        market: { type: string }
+        marketName: { type: string }
+        spend: { type: number }
+        variance: { type: number }
+        exceptionCount: { type: integer }
+        recoveredValue: { type: number }
+        dqScore: { type: number }
+        currency: { type: string }
+    DqStatus:
+      type: object
+      required: [score, completeness, validity, uniqueness, timeliness, failedRecords]
+      properties:
+        score: { type: number }
+        completeness: { type: number }
+        validity: { type: number }
+        uniqueness: { type: number }
+        timeliness: { type: number }
+        failedRecords: { type: integer }
+        note: { type: ["string", "null"] }
+    CockpitSummary:
+      type: object
+      required: [kpis, funnel, spendTrend, marketHeatmap, topExceptions, marketPerformance, dq, currency, refreshedAt]
+      properties:
+        kpis:
+          type: array
+          items: { $ref: "#/components/schemas/KpiValue" }
+        funnel:
+          type: array
+          items: { $ref: "#/components/schemas/FunnelStage" }
+        spendTrend:
+          type: array
+          items: { $ref: "#/components/schemas/TrendPoint" }
+        marketHeatmap:
+          type: array
+          items: { $ref: "#/components/schemas/HeatmapCell" }
+        topExceptions:
+          type: array
+          items: { $ref: "#/components/schemas/ExceptionItem" }
+        marketPerformance:
+          type: array
+          items: { $ref: "#/components/schemas/MarketPerformance" }
+        dq: { $ref: "#/components/schemas/DqStatus" }
+        currency: { type: string }
+        refreshedAt: { type: string, format: date-time }
+    WorkItem:
+      type: object
+      required: [id, kind, title, entityType, entityId, route, status, ageDays, market]
+      properties:
+        id: { type: string }
+        kind:
+          type: string
+          enum: [EXCEPTION, APPROVAL, VALIDATION, MAPPING]
+        title: { type: string }
+        entityType: { type: string }
+        entityId: { type: string }
+        route: { type: string }
+        severity: { type: ["string", "null"] }
+        status: { type: string }
+        slaDueAt: { type: ["string", "null"], format: date-time }
+        slaStatus: { type: ["string", "null"] }
+        ageDays: { type: integer }
+        amount: { type: ["number", "null"] }
+        currency: { type: ["string", "null"] }
+        market: { type: string }
+    MyWorkSummary:
+      type: object
+      required: [counts, assigned, approvals, validation, overdue]
+      properties:
+        counts:
+          type: object
+          required: [assigned, approvals, validation, overdue]
+          properties:
+            assigned: { type: integer }
+            approvals: { type: integer }
+            validation: { type: integer }
+            overdue: { type: integer }
+        assigned:
+          type: array
+          items: { $ref: "#/components/schemas/WorkItem" }
+        approvals:
+          type: array
+          items: { $ref: "#/components/schemas/WorkItem" }
+        validation:
+          type: array
+          items: { $ref: "#/components/schemas/WorkItem" }
+        overdue:
+          type: array
+          items: { $ref: "#/components/schemas/WorkItem" }
+    UploadBatch:
+      type: object
+      required: [id, fileName, source, market, status, progressPct, documentCount, errorCount, hash, runId, uploadedBy, uploadedAt]
+      properties:
+        id: { type: string }
+        fileName: { type: string }
+        source:
+          type: string
+          enum: [MANUAL, SAP_FEED, SUPPLIER_PORTAL, EMAIL_INGEST]
+        market: { type: string }
+        supplierId: { type: ["string", "null"] }
+        supplierName: { type: ["string", "null"] }
+        status:
+          type: string
+          enum: [RECEIVED, PROCESSING, VALIDATED, QUARANTINED, FAILED, ARCHIVED]
+        progressPct: { type: number }
+        documentCount: { type: integer }
+        errorCount: { type: integer }
+        hash: { type: string }
+        runId: { type: string }
+        uploadedBy: { type: string }
+        uploadedAt: { type: string, format: date-time }
+        completedAt: { type: ["string", "null"], format: date-time }
+        errorSummary: { type: ["string", "null"] }
+        nextAction: { type: ["string", "null"] }
+    UploadInput:
+      type: object
+      required: [fileName, source, market]
+      properties:
+        fileName: { type: string, minLength: 1 }
+        source:
+          type: string
+          enum: [MANUAL, SAP_FEED, SUPPLIER_PORTAL, EMAIL_INGEST]
+        market: { type: string }
+        supplierId: { type: ["string", "null"] }
+        sizeKb: { type: ["number", "null"] }
+    UploadError:
+      type: object
+      required: [code, message, severity]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        row: { type: ["integer", "null"] }
+        severity: { type: string }
+    LineageStep:
+      type: object
+      required: [step, status, at]
+      properties:
+        step: { type: string }
+        status: { type: string }
+        at: { type: string, format: date-time }
+        detail: { type: ["string", "null"] }
+    UploadDetail:
+      type: object
+      required: [batch, documents, errors, lineage]
+      properties:
+        batch: { $ref: "#/components/schemas/UploadBatch" }
+        documents:
+          type: array
+          items: { $ref: "#/components/schemas/SourceDocument" }
+        errors:
+          type: array
+          items: { $ref: "#/components/schemas/UploadError" }
+        lineage:
+          type: array
+          items: { $ref: "#/components/schemas/LineageStep" }
+    DqMatrixRow:
+      type: object
+      required: [source, completeness, validity, uniqueness, timeliness, failedRecords, lastRunAt]
+      properties:
+        source: { type: string }
+        completeness: { type: number }
+        validity: { type: number }
+        uniqueness: { type: number }
+        timeliness: { type: number }
+        failedRecords: { type: integer }
+        lastRunAt: { type: string, format: date-time }
+    DqMatrix:
+      type: object
+      required: [rows, refreshedAt]
+      properties:
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/DqMatrixRow" }
+        refreshedAt: { type: string, format: date-time }
+    SourceDocument:
+      type: object
+      required: [id, fileName, mime, pages, hash, status, receivedAt, extractionStatus, lowConfidenceFields]
+      properties:
+        id: { type: string }
+        uploadId: { type: ["string", "null"] }
+        invoiceKey: { type: ["string", "null"] }
+        fileName: { type: string }
+        uri: { type: ["string", "null"] }
+        mime: { type: string }
+        pages: { type: integer }
+        hash: { type: string }
+        status: { type: string }
+        supplierName: { type: ["string", "null"] }
+        market: { type: ["string", "null"] }
+        receivedAt: { type: string, format: date-time }
+        extractionStatus:
+          type: string
+          enum: [PENDING, EXTRACTED, IN_VALIDATION, VALIDATED, HELD]
+        lowConfidenceFields: { type: integer }
+    MappingColumn:
+      type: object
+      required: [sourceColumn, samples, required]
+      properties:
+        sourceColumn: { type: string }
+        samples:
+          type: array
+          items: { type: string }
+        mappedTo: { type: ["string", "null"] }
+        required: { type: boolean }
+        transform: { type: ["string", "null"] }
+    MappingTargetField:
+      type: object
+      required: [field, label, required, mapped]
+      properties:
+        field: { type: string }
+        label: { type: string }
+        required: { type: boolean }
+        mapped: { type: boolean }
+    MappingTemplateColumn:
+      type: object
+      required: [sourceColumn, targetField]
+      properties:
+        sourceColumn: { type: string }
+        targetField: { type: string }
+        transform: { type: ["string", "null"] }
+        sample: { type: ["string", "null"] }
+    MappingTemplate:
+      type: object
+      required: [id, name, supplierId, supplierName, version, status, updatedBy, updatedAt, columns]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        supplierId: { type: string }
+        supplierName: { type: string }
+        version: { type: integer }
+        status:
+          type: string
+          enum: [DRAFT, IN_REVIEW, APPROVED, SUPERSEDED]
+        updatedBy: { type: string }
+        updatedAt: { type: string, format: date-time }
+        columns:
+          type: array
+          items: { $ref: "#/components/schemas/MappingTemplateColumn" }
+    MappingTemplateInput:
+      type: object
+      required: [uploadId, name, supplierId, columns]
+      properties:
+        uploadId: { type: string }
+        name: { type: string, minLength: 1 }
+        supplierId: { type: string }
+        columns:
+          type: array
+          items: { $ref: "#/components/schemas/MappingTemplateColumn" }
+        submitForApproval: { type: boolean }
+    MappingDecision:
+      type: object
+      required: [id, uploadId, sourceType, sourceValue, status]
+      properties:
+        id: { type: string }
+        uploadId: { type: string }
+        sourceType:
+          type: string
+          enum: [METER, SITE, ACCOUNT, POD, MALO, MPAN]
+        sourceValue: { type: string }
+        targetKey: { type: ["string", "null"] }
+        targetLabel: { type: ["string", "null"] }
+        status:
+          type: string
+          enum: [UNRESOLVED, RESOLVED, REJECTED]
+        confidence: { type: ["number", "null"] }
+        reviewer: { type: ["string", "null"] }
+        decidedAt: { type: ["string", "null"], format: date-time }
+        suggestions:
+          type: array
+          items:
+            type: object
+            required: [targetKey, targetLabel, confidence]
+            properties:
+              targetKey: { type: string }
+              targetLabel: { type: string }
+              confidence: { type: number }
+    MappingDecisionInput:
+      type: object
+      required: [decisionId, targetKey]
+      properties:
+        decisionId: { type: string }
+        targetKey: { type: string }
+    MappingPreviewRow:
+      type: object
+      required: [cells]
+      properties:
+        cells:
+          type: object
+          additionalProperties: { type: string }
+    MappingWorkspace:
+      type: object
+      required: [upload, availableTemplates, sourceColumns, targetFields, coveragePct, unresolvedIdentifiers, resolvedIdentifiers, previewRows]
+      properties:
+        upload: { $ref: "#/components/schemas/UploadBatch" }
+        template: { $ref: "#/components/schemas/MappingTemplate" }
+        availableTemplates:
+          type: array
+          items: { $ref: "#/components/schemas/MappingTemplate" }
+        sourceColumns:
+          type: array
+          items: { $ref: "#/components/schemas/MappingColumn" }
+        targetFields:
+          type: array
+          items: { $ref: "#/components/schemas/MappingTargetField" }
+        coveragePct: { type: number }
+        unresolvedIdentifiers:
+          type: array
+          items: { $ref: "#/components/schemas/MappingDecision" }
+        resolvedIdentifiers:
+          type: array
+          items: { $ref: "#/components/schemas/MappingDecision" }
+        previewRows:
+          type: array
+          items: { $ref: "#/components/schemas/MappingPreviewRow" }
+    BoundingBox:
+      type: object
+      required: [x, y, width, height]
+      properties:
+        x: { type: number }
+        y: { type: number }
+        width: { type: number }
+        height: { type: number }
+    ExtractionField:
+      type: object
+      required: [id, documentId, fieldName, label, confidence, page, status, group]
+      properties:
+        id: { type: string }
+        documentId: { type: string }
+        fieldName: { type: string }
+        label: { type: string }
+        extractedValue: { type: ["string", "null"] }
+        correctedValue: { type: ["string", "null"] }
+        confidence: { type: number }
+        page: { type: integer }
+        bbox: { $ref: "#/components/schemas/BoundingBox" }
+        status:
+          type: string
+          enum: [EXTRACTED, CORRECTED, CONFIRMED, UNREADABLE]
+        group:
+          type: string
+          enum: [HEADER, SUPPLIER, PERIOD, AMOUNTS, CONSUMPTION, LINE_ITEM]
+    ExtractionDiscrepancy:
+      type: object
+      required: [field, note]
+      properties:
+        field: { type: string }
+        extracted: { type: ["string", "null"] }
+        expected: { type: ["string", "null"] }
+        note: { type: string }
+    ChecklistItem:
+      type: object
+      required: [item, done]
+      properties:
+        item: { type: string }
+        done: { type: boolean }
+        required: { type: boolean }
+    ExtractionWorkspace:
+      type: object
+      required: [document, fields, summary, discrepancies, checklist]
+      properties:
+        document: { $ref: "#/components/schemas/SourceDocument" }
+        invoiceKey: { type: ["string", "null"] }
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/ExtractionField" }
+        summary:
+          type: object
+          required: [total, highConfidence, lowConfidence, corrected, unreadable]
+          properties:
+            total: { type: integer }
+            highConfidence: { type: integer }
+            lowConfidence: { type: integer }
+            corrected: { type: integer }
+            unreadable: { type: integer }
+        discrepancies:
+          type: array
+          items: { $ref: "#/components/schemas/ExtractionDiscrepancy" }
+        checklist:
+          type: array
+          items: { $ref: "#/components/schemas/ChecklistItem" }
+    OcrFieldEdit:
+      type: object
+      required: [fieldId]
+      properties:
+        fieldId: { type: string }
+        correctedValue: { type: ["string", "null"] }
+        status:
+          type: ["string", "null"]
+          enum: [EXTRACTED, CORRECTED, CONFIRMED, UNREADABLE, null]
+    OcrValidationInput:
+      type: object
+      required: [documentId, action, fields]
+      properties:
+        documentId: { type: string }
+        action:
+          type: string
+          enum: [SAVE, ACCEPT_HIGH_CONFIDENCE, HOLD, SUBMIT]
+        fields:
+          type: array
+          items: { $ref: "#/components/schemas/OcrFieldEdit" }
+    InvoiceSummary:
+      type: object
+      required: [invoiceKey, invoiceNumber, market, supplierId, supplierName, siteCount, periodStart, periodEnd, issueDate, currency, netTotal, taxTotal, grossTotal, status, source, invoiceType, exceptionCount, dqScore]
+      properties:
+        invoiceKey: { type: string }
+        invoiceNumber: { type: string }
+        market: { type: string }
+        supplierId: { type: string }
+        supplierName: { type: string }
+        siteCount: { type: integer }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        issueDate: { type: string, format: date }
+        currency: { type: string }
+        netTotal: { type: number }
+        taxTotal: { type: number }
+        grossTotal: { type: number }
+        status:
+          type: string
+          enum: [INGESTED, IN_VALIDATION, VALIDATED, RECONCILED, EXCEPTION, IN_DISPUTE, CLOSED]
+        source:
+          type: string
+          enum: [SAP, OCR, STRUCTURED]
+        invoiceType:
+          type: string
+          enum: [STANDARD, ANNUAL, CREDIT_NOTE, REBILL]
+        exceptionCount: { type: integer }
+        openExceptionValue: { type: ["number", "null"] }
+        dqScore: { type: number }
+    InvoicePage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceSummary" }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+    StatusCount:
+      type: object
+      required: [key, count]
+      properties:
+        key: { type: string }
+        count: { type: integer }
+        value: { type: ["number", "null"] }
+    InvoiceKpis:
+      type: object
+      required: [invoiceCount, totalSpend, openExceptions, openExceptionValue, avgDqScore, currency, byStatus, bySource]
+      properties:
+        invoiceCount: { type: integer }
+        totalSpend: { type: number }
+        openExceptions: { type: integer }
+        openExceptionValue: { type: number }
+        avgDqScore: { type: number }
+        currency: { type: string }
+        byStatus:
+          type: array
+          items: { $ref: "#/components/schemas/StatusCount" }
+        bySource:
+          type: array
+          items: { $ref: "#/components/schemas/StatusCount" }
+    ChargeDetail:
+      type: object
+      required: [chargeKey, invoiceKey, chargeType, description, amount]
+      properties:
+        chargeKey: { type: string }
+        invoiceKey: { type: string }
+        siteId: { type: ["string", "null"] }
+        siteName: { type: ["string", "null"] }
+        meterId: { type: ["string", "null"] }
+        tariffCode: { type: ["string", "null"] }
+        chargeType:
+          type: string
+          enum: [COMMODITY, NON_COMMODITY, NETWORK, TAX, LEVY, OTHER]
+        description: { type: string }
+        quantity: { type: ["number", "null"] }
+        unit: { type: ["string", "null"] }
+        rate: { type: ["number", "null"] }
+        amount: { type: number }
+        periodStart: { type: ["string", "null"], format: date }
+        periodEnd: { type: ["string", "null"], format: date }
+    TimelineEvent:
+      type: object
+      required: [id, at, kind, title]
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        actor: { type: ["string", "null"] }
+        kind: { type: string }
+        title: { type: string }
+        detail: { type: ["string", "null"] }
+        entityType: { type: ["string", "null"] }
+        entityId: { type: ["string", "null"] }
+    AuditEvent:
+      type: object
+      required: [id, at, actor, action, entityType, entityId, correlationId]
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        actor: { type: string }
+        actorRole: { type: ["string", "null"] }
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { type: string }
+        market: { type: ["string", "null"] }
+        before: { type: ["string", "null"] }
+        after: { type: ["string", "null"] }
+        reason: { type: ["string", "null"] }
+        correlationId: { type: string }
+    InvoiceSiteLink:
+      type: object
+      required: [siteId, siteName]
+      properties:
+        siteId: { type: string }
+        siteName: { type: string }
+        meterId: { type: ["string", "null"] }
+        identifier: { type: ["string", "null"] }
+        identifierType: { type: ["string", "null"] }
+        billedKwh: { type: ["number", "null"] }
+        meteredKwh: { type: ["number", "null"] }
+    ReconciliationLite:
+      type: object
+      required: [status, passCount, flagCount]
+      properties:
+        status: { type: string }
+        lastRunAt: { type: ["string", "null"], format: date-time }
+        passCount: { type: integer }
+        flagCount: { type: integer }
+    InvoiceDetail:
+      type: object
+      required: [summary, charges, chargeTotal, controlVariance, reconciliation, documents, sites, exceptions, timeline, audit]
+      properties:
+        summary: { $ref: "#/components/schemas/InvoiceSummary" }
+        charges:
+          type: array
+          items: { $ref: "#/components/schemas/ChargeDetail" }
+        chargeTotal: { type: number }
+        controlVariance: { type: number }
+        reconciliation: { $ref: "#/components/schemas/ReconciliationLite" }
+        documents:
+          type: array
+          items: { $ref: "#/components/schemas/SourceDocument" }
+        sites:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceSiteLink" }
+        exceptions:
+          type: array
+          items: { $ref: "#/components/schemas/ExceptionItem" }
+        timeline:
+          type: array
+          items: { $ref: "#/components/schemas/TimelineEvent" }
+        audit:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
+    NamedValue:
+      type: object
+      required: [name, value]
+      properties:
+        name: { type: string }
+        value: { type: string }
+        source: { type: ["string", "null"] }
+    ReconciliationResult:
+      type: object
+      required: [id, ruleId, ruleName, ruleVersion, severity, status, formula, inputs, intermediateValues]
+      properties:
+        id: { type: string }
+        ruleId: { type: string }
+        ruleName: { type: string }
+        ruleVersion: { type: integer }
+        severity: { type: string }
+        status:
+          type: string
+          enum: [PASS, FLAG, QUARANTINE]
+        chargeKey: { type: ["string", "null"] }
+        expected: { type: ["number", "null"] }
+        actual: { type: ["number", "null"] }
+        variance: { type: ["number", "null"] }
+        variancePct: { type: ["number", "null"] }
+        tolerance: { type: ["string", "null"] }
+        formula: { type: string }
+        inputs:
+          type: array
+          items: { $ref: "#/components/schemas/NamedValue" }
+        intermediateValues:
+          type: array
+          items: { $ref: "#/components/schemas/NamedValue" }
+        message: { type: ["string", "null"] }
+        exceptionId: { type: ["string", "null"] }
+    WaterfallStep:
+      type: object
+      required: [label, value, kind]
+      properties:
+        label: { type: string }
+        value: { type: number }
+        kind:
+          type: string
+          enum: [TOTAL, COMPONENT, VARIANCE]
+    ConsumptionPoint:
+      type: object
+      required: [period, billedKwh]
+      properties:
+        period: { type: string }
+        billedKwh: { type: number }
+        meteredKwh: { type: ["number", "null"] }
+        estimatedKwh: { type: ["number", "null"] }
+    SourceHierarchyLevel:
+      type: object
+      required: [level, source, quality, used]
+      properties:
+        level: { type: integer }
+        source: { type: string }
+        quality: { type: string }
+        used: { type: boolean }
+    ReconciliationReport:
+      type: object
+      required: [invoiceKey, invoiceNumber, supplierName, market, currency, status, kpis, waterfall, consumptionSeries, sourceHierarchy, results, warnings]
+      properties:
+        invoiceKey: { type: string }
+        invoiceNumber: { type: string }
+        supplierName: { type: string }
+        market: { type: string }
+        currency: { type: string }
+        status: { type: string }
+        executedAt: { type: ["string", "null"], format: date-time }
+        kpis:
+          type: object
+          required: [actualTotal, expectedTotal, variance, variancePct]
+          properties:
+            actualTotal: { type: number }
+            expectedTotal: { type: number }
+            variance: { type: number }
+            variancePct: { type: number }
+            toleranceBand: { type: ["string", "null"] }
+        waterfall:
+          type: array
+          items: { $ref: "#/components/schemas/WaterfallStep" }
+        consumptionSeries:
+          type: array
+          items: { $ref: "#/components/schemas/ConsumptionPoint" }
+        sourceHierarchy:
+          type: array
+          items: { $ref: "#/components/schemas/SourceHierarchyLevel" }
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/ReconciliationResult" }
+        warnings:
+          type: array
+          items: { type: string }
+    SimulationParameter:
+      type: object
+      required: [name, value]
+      properties:
+        name: { type: string }
+        value: { type: number }
+    ReconciliationRunInput:
+      type: object
+      required: [invoiceKey]
+      properties:
+        invoiceKey: { type: string }
+        parameters:
+          type: array
+          items: { $ref: "#/components/schemas/SimulationParameter" }
+    ExceptionItem:
+      type: object
+      required: [id, title, ruleId, ruleName, ruleVersion, entityType, entityId, market, severity, status, slaStatus, ageDays, currency, evidenceComplete, createdAt, tags]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        ruleId: { type: string }
+        ruleName: { type: string }
+        ruleVersion: { type: integer }
+        entityType: { type: string }
+        entityId: { type: string }
+        invoiceKey: { type: ["string", "null"] }
+        invoiceNumber: { type: ["string", "null"] }
+        siteId: { type: ["string", "null"] }
+        siteName: { type: ["string", "null"] }
+        supplierId: { type: ["string", "null"] }
+        supplierName: { type: ["string", "null"] }
+        market: { type: string }
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        status:
+          type: string
+          enum: [NEW, ASSIGNED, IN_PROGRESS, PENDING_INFO, PENDING_APPROVAL, IN_DISPUTE, RESOLVED, FALSE_POSITIVE, ESCALATED]
+        owner: { type: ["string", "null"] }
+        assignee: { type: ["string", "null"] }
+        slaDueAt: { type: ["string", "null"], format: date-time }
+        slaStatus:
+          type: string
+          enum: [ON_TRACK, AT_RISK, OVERDUE, NONE]
+        ageDays: { type: integer }
+        deltaAmount: { type: ["number", "null"] }
+        currency: { type: string }
+        evidenceComplete: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        tags:
+          type: array
+          items: { type: string }
+    AgeingBucket:
+      type: object
+      required: [bucket, count, value]
+      properties:
+        bucket: { type: string }
+        count: { type: integer }
+        value: { type: number }
+    ExceptionPage:
+      type: object
+      required: [items, total, page, pageSize, ageing, valueAtRisk, currency, slaAtRisk]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ExceptionItem" }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+        ageing:
+          type: array
+          items: { $ref: "#/components/schemas/AgeingBucket" }
+        valueAtRisk: { type: number }
+        currency: { type: string }
+        slaAtRisk: { type: integer }
+    ExceptionSummary:
+      type: object
+      required: [open, openValue, overdue, currency, bySeverity, byStatus, byRule]
+      properties:
+        open: { type: integer }
+        openValue: { type: number }
+        overdue: { type: integer }
+        currency: { type: string }
+        bySeverity:
+          type: array
+          items: { $ref: "#/components/schemas/StatusCount" }
+        byStatus:
+          type: array
+          items: { $ref: "#/components/schemas/StatusCount" }
+        byRule:
+          type: array
+          items:
+            type: object
+            required: [ruleId, ruleName, count, value]
+            properties:
+              ruleId: { type: string }
+              ruleName: { type: string }
+              count: { type: integer }
+              value: { type: number }
+    RuleExplanation:
+      type: object
+      required: [ruleVersion, formula, inputs, intermediateValues]
+      properties:
+        ruleVersion: { type: integer }
+        formula: { type: string }
+        inputs:
+          type: array
+          items: { $ref: "#/components/schemas/NamedValue" }
+        intermediateValues:
+          type: array
+          items: { $ref: "#/components/schemas/NamedValue" }
+        expected: { type: ["number", "null"] }
+        actual: { type: ["number", "null"] }
+        variance: { type: ["number", "null"] }
+        variancePct: { type: ["number", "null"] }
+        tolerance: { type: ["string", "null"] }
+    EvidenceObject:
+      type: object
+      required: [id, type, label, source, hash, version, addedBy, addedAt]
+      properties:
+        id: { type: string }
+        exceptionId: { type: ["string", "null"] }
+        disputeId: { type: ["string", "null"] }
+        type:
+          type: string
+          enum: [INVOICE_DOCUMENT, CALCULATION, METER_DATA, CONTRACT, TARIFF, CORRESPONDENCE, NARRATIVE, CREDIT_NOTE]
+        label: { type: string }
+        source: { type: string }
+        hash: { type: string }
+        version: { type: integer }
+        uri: { type: ["string", "null"] }
+        addedBy: { type: string }
+        addedAt: { type: string, format: date-time }
+    EvidenceInput:
+      type: object
+      required: [type, label]
+      properties:
+        type:
+          type: string
+          enum: [INVOICE_DOCUMENT, CALCULATION, METER_DATA, CONTRACT, TARIFF, CORRESPONDENCE, NARRATIVE, CREDIT_NOTE]
+        label: { type: string, minLength: 1 }
+        source: { type: ["string", "null"] }
+        uri: { type: ["string", "null"] }
+        note: { type: ["string", "null"] }
+    CaseComment:
+      type: object
+      required: [id, exceptionId, author, authorRole, text, createdAt]
+      properties:
+        id: { type: string }
+        exceptionId: { type: string }
+        author: { type: string }
+        authorRole: { type: string }
+        text: { type: string }
+        createdAt: { type: string, format: date-time }
+        attachmentUri: { type: ["string", "null"] }
+    CaseCommentInput:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1 }
+        attachmentUri: { type: ["string", "null"] }
+    SiteRef:
+      type: object
+      required: [siteId, name, market]
+      properties:
+        siteId: { type: string }
+        name: { type: string }
+        market: { type: string }
+    SupplierRef:
+      type: object
+      required: [supplierId, name]
+      properties:
+        supplierId: { type: string }
+        name: { type: string }
+    ExceptionDetail:
+      type: object
+      required: [item, explanation, evidence, evidenceChecklist, comments, timeline, allowedTransitions, audit]
+      properties:
+        item: { $ref: "#/components/schemas/ExceptionItem" }
+        explanation: { $ref: "#/components/schemas/RuleExplanation" }
+        evidence:
+          type: array
+          items: { $ref: "#/components/schemas/EvidenceObject" }
+        evidenceChecklist:
+          type: array
+          items: { $ref: "#/components/schemas/ChecklistItem" }
+        comments:
+          type: array
+          items: { $ref: "#/components/schemas/CaseComment" }
+        timeline:
+          type: array
+          items: { $ref: "#/components/schemas/TimelineEvent" }
+        linkedInvoice: { $ref: "#/components/schemas/InvoiceSummary" }
+        linkedSite: { $ref: "#/components/schemas/SiteRef" }
+        linkedSupplier: { $ref: "#/components/schemas/SupplierRef" }
+        disputeId: { type: ["string", "null"] }
+        allowedTransitions:
+          type: array
+          items: { type: string }
+        audit:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
+    ExceptionUpdate:
+      type: object
+      properties:
+        status:
+          type: ["string", "null"]
+          enum: [NEW, ASSIGNED, IN_PROGRESS, PENDING_INFO, PENDING_APPROVAL, IN_DISPUTE, RESOLVED, FALSE_POSITIVE, ESCALATED, null]
+        assignee: { type: ["string", "null"] }
+        severity:
+          type: ["string", "null"]
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, null]
+        reason: { type: ["string", "null"] }
+        tags:
+          type: ["array", "null"]
+          items: { type: string }
+    ApprovalRecord:
+      type: object
+      required: [id, role, decision]
+      properties:
+        id: { type: string }
+        role: { type: string }
+        decision:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+        approver: { type: ["string", "null"] }
+        reason: { type: ["string", "null"] }
+        decidedAt: { type: ["string", "null"], format: date-time }
+        conflictNote: { type: ["string", "null"] }
+    Dispute:
+      type: object
+      required: [id, reference, supplierId, supplierName, market, status, amount, currency, exceptionIds, packVersion, createdBy, createdAt, ageDays, approvals]
+      properties:
+        id: { type: string }
+        reference: { type: string }
+        supplierId: { type: string }
+        supplierName: { type: string }
+        market: { type: string }
+        status:
+          type: string
+          enum: [DRAFT, PENDING_APPROVAL, APPROVED, SUBMITTED, SUPPLIER_REVIEW, ACCEPTED, PARTIALLY_ACCEPTED, REJECTED, CLOSED]
+        amount: { type: number }
+        currency: { type: string }
+        exceptionIds:
+          type: array
+          items: { type: string }
+        narrative: { type: ["string", "null"] }
+        packVersion: { type: integer }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        submittedAt: { type: ["string", "null"], format: date-time }
+        respondedAt: { type: ["string", "null"], format: date-time }
+        supplierResponse: { type: ["string", "null"] }
+        responseAmount: { type: ["number", "null"] }
+        ageDays: { type: integer }
+        approvals:
+          type: array
+          items: { $ref: "#/components/schemas/ApprovalRecord" }
+    DisputePackSection:
+      type: object
+      required: [id, title, kind, content]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        kind: { type: string }
+        content: { type: string }
+        evidenceIds:
+          type: array
+          items: { type: string }
+    CalculationRow:
+      type: object
+      required: [label, expected, actual, variance]
+      properties:
+        label: { type: string }
+        expected: { type: number }
+        actual: { type: number }
+        variance: { type: number }
+    ContractualBasis:
+      type: object
+      required: [clause, description]
+      properties:
+        clause: { type: string }
+        description: { type: string }
+    PackVersion:
+      type: object
+      required: [version, changedBy, changedAt]
+      properties:
+        version: { type: integer }
+        changedBy: { type: string }
+        changedAt: { type: string, format: date-time }
+        note: { type: ["string", "null"] }
+    DisputeDetail:
+      type: object
+      required: [dispute, sections, evidence, calculationTable, contractualBasis, versions, timeline, allowedActions]
+      properties:
+        dispute: { $ref: "#/components/schemas/Dispute" }
+        sections:
+          type: array
+          items: { $ref: "#/components/schemas/DisputePackSection" }
+        evidence:
+          type: array
+          items: { $ref: "#/components/schemas/EvidenceObject" }
+        calculationTable:
+          type: array
+          items: { $ref: "#/components/schemas/CalculationRow" }
+        contractualBasis:
+          type: array
+          items: { $ref: "#/components/schemas/ContractualBasis" }
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/PackVersion" }
+        timeline:
+          type: array
+          items: { $ref: "#/components/schemas/TimelineEvent" }
+        allowedActions:
+          type: array
+          items: { type: string }
+    DisputeInput:
+      type: object
+      required: [exceptionIds, supplierId]
+      properties:
+        exceptionIds:
+          type: array
+          items: { type: string }
+          minItems: 1
+        supplierId: { type: string }
+        narrative: { type: ["string", "null"] }
+        amount: { type: ["number", "null"] }
+    DisputeUpdate:
+      type: object
+      properties:
+        narrative: { type: ["string", "null"] }
+        action:
+          type: ["string", "null"]
+          enum: [SUBMIT_FOR_APPROVAL, APPROVE, REJECT, SUBMIT_TO_SUPPLIER, RECORD_RESPONSE, CLOSE, null]
+        reason: { type: ["string", "null"] }
+        responseNote: { type: ["string", "null"] }
+        responseAmount: { type: ["number", "null"] }
+    EvidencePack:
+      type: object
+      required: [id, disputeId, version, generatedBy, generatedAt, sectionCount, evidenceCount]
+      properties:
+        id: { type: string }
+        disputeId: { type: string }
+        version: { type: integer }
+        generatedBy: { type: string }
+        generatedAt: { type: string, format: date-time }
+        sectionCount: { type: integer }
+        evidenceCount: { type: integer }
+        uri: { type: ["string", "null"] }
+    EvidencePackInput:
+      type: object
+      required: [disputeId]
+      properties:
+        disputeId: { type: string }
+        note: { type: ["string", "null"] }
+    Recovery:
+      type: object
+      required: [id, disputeId, disputeReference, supplierName, market, outcome, amount, currency, status, recordedBy, recordedAt]
+      properties:
+        id: { type: string }
+        disputeId: { type: string }
+        disputeReference: { type: string }
+        supplierId: { type: ["string", "null"] }
+        supplierName: { type: string }
+        market: { type: string }
+        outcome:
+          type: string
+          enum: [CREDIT_NOTE, REBILL, WRITE_OFF]
+        amount: { type: number }
+        currency: { type: string }
+        reference: { type: ["string", "null"] }
+        status:
+          type: string
+          enum: [PENDING, CONFIRMED, RECONCILED]
+        recordedBy: { type: string }
+        recordedAt: { type: string, format: date-time }
+        confirmedBy: { type: ["string", "null"] }
+        confirmedAt: { type: ["string", "null"], format: date-time }
+        notes: { type: ["string", "null"] }
+    RecoveryLedger:
+      type: object
+      required: [kpis, funnel, ageing, items, currency]
+      properties:
+        kpis:
+          type: object
+          required: [detected, disputed, recovered, openDisputed, recoveryRatePct]
+          properties:
+            detected: { type: number }
+            disputed: { type: number }
+            recovered: { type: number }
+            openDisputed: { type: number }
+            recoveryRatePct: { type: number }
+        funnel:
+          type: array
+          items: { $ref: "#/components/schemas/FunnelStage" }
+        ageing:
+          type: array
+          items: { $ref: "#/components/schemas/AgeingBucket" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Recovery" }
+        currency: { type: string }
+    RecoverySummary:
+      type: object
+      required: [detected, disputed, recovered, currency, funnel]
+      properties:
+        detected: { type: number }
+        disputed: { type: number }
+        recovered: { type: number }
+        currency: { type: string }
+        funnel:
+          type: array
+          items: { $ref: "#/components/schemas/FunnelStage" }
+    RecoveryInput:
+      type: object
+      required: [disputeId, outcome, amount]
+      properties:
+        disputeId: { type: string }
+        outcome:
+          type: string
+          enum: [CREDIT_NOTE, REBILL, WRITE_OFF]
+        amount: { type: number }
+        reference: { type: ["string", "null"] }
+        notes: { type: ["string", "null"] }
+    RecoveryUpdate:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [CONFIRM, RECONCILE, ADJUST]
+        amount: { type: ["number", "null"] }
+        reason: { type: ["string", "null"] }
+    SiteSummary:
+      type: object
+      required: [siteId, name, market, siteType, status, meterCount, spendYtd, openExceptions, currency]
+      properties:
+        siteId: { type: string }
+        name: { type: string }
+        market: { type: string }
+        siteType:
+          type: string
+          enum: [TOWER, ROOFTOP, SHOP, OFFICE, DATA_CENTRE, EXCHANGE]
+        status:
+          type: string
+          enum: [ACTIVE, DECOMMISSIONED, PENDING]
+        city: { type: ["string", "null"] }
+        supplierNames:
+          type: array
+          items: { type: string }
+        meterCount: { type: integer }
+        spendYtd: { type: number }
+        openExceptions: { type: integer }
+        currency: { type: string }
+    SiteMeter:
+      type: object
+      required: [meterId, type, status, source]
+      properties:
+        meterId: { type: string }
+        type: { type: string }
+        status: { type: string }
+        identifier: { type: ["string", "null"] }
+        identifierType: { type: ["string", "null"] }
+        lastReadingAt: { type: ["string", "null"], format: date-time }
+        source: { type: string }
+    SiteAnomaly:
+      type: object
+      required: [period, note, severity]
+      properties:
+        period: { type: string }
+        note: { type: string }
+        severity: { type: string }
+    SiteSupplierLink:
+      type: object
+      required: [supplierId, name]
+      properties:
+        supplierId: { type: string }
+        name: { type: string }
+        contractRef: { type: ["string", "null"] }
+        tariffCode: { type: ["string", "null"] }
+    SiteCore:
+      type: object
+      required: [siteId, name, market, siteType, status, vebKey, sourceSystem, refreshedAt, dqScore]
+      properties:
+        siteId: { type: string }
+        name: { type: string }
+        market: { type: string }
+        siteType: { type: string }
+        status: { type: string }
+        address: { type: ["string", "null"] }
+        city: { type: ["string", "null"] }
+        commissionedAt: { type: ["string", "null"], format: date }
+        removalDate: { type: ["string", "null"], format: date }
+        vebKey: { type: string }
+        sourceSystem: { type: string }
+        refreshedAt: { type: string, format: date-time }
+        dqScore: { type: number }
+    InvoiceTrendPoint:
+      type: object
+      required: [period, amount]
+      properties:
+        period: { type: string }
+        amount: { type: number }
+        expected: { type: ["number", "null"] }
+    SiteDetail:
+      type: object
+      required: [site, meters, consumptionSeries, invoiceTrend, invoices, exceptions, anomalies, suppliers, lifecycle, currency]
+      properties:
+        site: { $ref: "#/components/schemas/SiteCore" }
+        meters:
+          type: array
+          items: { $ref: "#/components/schemas/SiteMeter" }
+        consumptionSeries:
+          type: array
+          items: { $ref: "#/components/schemas/ConsumptionPoint" }
+        invoiceTrend:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceTrendPoint" }
+        invoices:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceSummary" }
+        exceptions:
+          type: array
+          items: { $ref: "#/components/schemas/ExceptionItem" }
+        anomalies:
+          type: array
+          items: { $ref: "#/components/schemas/SiteAnomaly" }
+        suppliers:
+          type: array
+          items: { $ref: "#/components/schemas/SiteSupplierLink" }
+        lifecycle:
+          type: array
+          items: { $ref: "#/components/schemas/TimelineEvent" }
+        currency: { type: string }
+    SupplierSummary:
+      type: object
+      required: [supplierId, name, markets, spendYtd, invoiceCount, exceptionRatePct, openDisputes, recoveredYtd, dqScore, currency]
+      properties:
+        supplierId: { type: string }
+        name: { type: string }
+        markets:
+          type: array
+          items: { type: string }
+        spendYtd: { type: number }
+        invoiceCount: { type: integer }
+        exceptionRatePct: { type: number }
+        openDisputes: { type: integer }
+        recoveredYtd: { type: number }
+        dqScore: { type: number }
+        currency: { type: string }
+    CostComponentPoint:
+      type: object
+      required: [period, commodity, nonCommodity, taxes, total]
+      properties:
+        period: { type: string }
+        commodity: { type: number }
+        nonCommodity: { type: number }
+        taxes: { type: number }
+        total: { type: number }
+    RecurringIssue:
+      type: object
+      required: [ruleId, ruleName, count, value, trend]
+      properties:
+        ruleId: { type: string }
+        ruleName: { type: string }
+        count: { type: integer }
+        value: { type: number }
+        trend:
+          type: string
+          enum: [UP, DOWN, FLAT]
+    Tariff:
+      type: object
+      required: [tariffCode, name, market, effectiveFrom, unitRate, unit, status]
+      properties:
+        tariffCode: { type: string }
+        name: { type: string }
+        market: { type: string }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: ["string", "null"], format: date }
+        unitRate: { type: number }
+        unit: { type: string }
+        status: { type: string }
+    SupplierDetail:
+      type: object
+      required: [supplier, spendTrend, exceptionHeatmap, recurringIssues, disputeAgeing, disputes, tariffs, invoices, recoveredValue, currency]
+      properties:
+        supplier: { $ref: "#/components/schemas/SupplierSummary" }
+        contacts:
+          type: array
+          items:
+            type: object
+            required: [name, role, email]
+            properties:
+              name: { type: string }
+              role: { type: string }
+              email: { type: string }
+        spendTrend:
+          type: array
+          items: { $ref: "#/components/schemas/CostComponentPoint" }
+        exceptionHeatmap:
+          type: array
+          items: { $ref: "#/components/schemas/HeatmapCell" }
+        recurringIssues:
+          type: array
+          items: { $ref: "#/components/schemas/RecurringIssue" }
+        disputeAgeing:
+          type: array
+          items: { $ref: "#/components/schemas/AgeingBucket" }
+        disputes:
+          type: array
+          items: { $ref: "#/components/schemas/Dispute" }
+        tariffs:
+          type: array
+          items: { $ref: "#/components/schemas/Tariff" }
+        invoices:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceSummary" }
+        recoveredValue: { type: number }
+        currency: { type: string }
+    RuleParameter:
+      type: object
+      required: [name, label, value]
+      properties:
+        name: { type: string }
+        label: { type: string }
+        value: { type: number }
+        unit: { type: ["string", "null"] }
+    RuleLastRun:
+      type: object
+      required: [at, evaluated, flagged, passRatePct]
+      properties:
+        at: { type: string, format: date-time }
+        evaluated: { type: integer }
+        flagged: { type: integer }
+        passRatePct: { type: number }
+    RuleDefinition:
+      type: object
+      required: [ruleId, name, description, category, formula, severity, status, version, owner, parameters, inputs, updatedAt]
+      properties:
+        ruleId: { type: string }
+        name: { type: string }
+        description: { type: string }
+        category:
+          type: string
+          enum: [BILLING, CONSUMPTION, COST, TAX, PERIOD, DATA_QUALITY, LEDGER]
+        formula: { type: string }
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        status:
+          type: string
+          enum: [DRAFT, IN_REVIEW, APPROVED, ACTIVE, SUPERSEDED, RETIRED]
+        version: { type: integer }
+        effectiveFrom: { type: ["string", "null"], format: date }
+        effectiveTo: { type: ["string", "null"], format: date }
+        owner: { type: string }
+        approver: { type: ["string", "null"] }
+        parameters:
+          type: array
+          items: { $ref: "#/components/schemas/RuleParameter" }
+        inputs:
+          type: array
+          items: { type: string }
+        lastRun: { $ref: "#/components/schemas/RuleLastRun" }
+        updatedAt: { type: string, format: date-time }
+    RuleVersionInfo:
+      type: object
+      required: [version, status, changedBy, changedAt]
+      properties:
+        version: { type: integer }
+        status: { type: string }
+        changedBy: { type: string }
+        changedAt: { type: string, format: date-time }
+        note: { type: ["string", "null"] }
+    RuleTestCase:
+      type: object
+      required: [id, ruleId, name, inputs, expected, status]
+      properties:
+        id: { type: string }
+        ruleId: { type: string }
+        name: { type: string }
+        inputs:
+          type: array
+          items: { $ref: "#/components/schemas/NamedValue" }
+        expected: { type: string }
+        actual: { type: ["string", "null"] }
+        status:
+          type: string
+          enum: [PASS, FAIL, NOT_RUN]
+        lastRunAt: { type: ["string", "null"], format: date-time }
+    RuleTestInput:
+      type: object
+      required: [name, inputs, expected]
+      properties:
+        name: { type: string, minLength: 1 }
+        inputs:
+          type: array
+          items: { $ref: "#/components/schemas/NamedValue" }
+        expected: { type: string }
+    RuleExecution:
+      type: object
+      required: [id, at, scope, version, evaluated, flagged, durationMs, status]
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        scope: { type: string }
+        version: { type: integer }
+        evaluated: { type: integer }
+        flagged: { type: integer }
+        durationMs: { type: integer }
+        status: { type: string }
+    RuleMonitoring:
+      type: object
+      required: [flagRatePct, trend]
+      properties:
+        flagRatePct: { type: number }
+        falsePositiveRatePct: { type: ["number", "null"] }
+        avgResolutionDays: { type: ["number", "null"] }
+        trend:
+          type: array
+          items:
+            type: object
+            required: [period, flagged, resolved]
+            properties:
+              period: { type: string }
+              flagged: { type: integer }
+              resolved: { type: integer }
+    RuleDetail:
+      type: object
+      required: [rule, versions, tests, executions, monitoring, approvals, allowedActions]
+      properties:
+        rule: { $ref: "#/components/schemas/RuleDefinition" }
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/RuleVersionInfo" }
+        tests:
+          type: array
+          items: { $ref: "#/components/schemas/RuleTestCase" }
+        executions:
+          type: array
+          items: { $ref: "#/components/schemas/RuleExecution" }
+        monitoring: { $ref: "#/components/schemas/RuleMonitoring" }
+        approvals:
+          type: array
+          items: { $ref: "#/components/schemas/ApprovalRecord" }
+        allowedActions:
+          type: array
+          items: { type: string }
+    RuleInput:
+      type: object
+      required: [name, description, category, formula, severity]
+      properties:
+        name: { type: string, minLength: 1 }
+        description: { type: string }
+        category:
+          type: string
+          enum: [BILLING, CONSUMPTION, COST, TAX, PERIOD, DATA_QUALITY, LEDGER]
+        formula: { type: string }
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        parameters:
+          type: array
+          items: { $ref: "#/components/schemas/RuleParameter" }
+        inputs:
+          type: array
+          items: { type: string }
+    RuleUpdate:
+      type: object
+      properties:
+        name: { type: ["string", "null"] }
+        description: { type: ["string", "null"] }
+        formula: { type: ["string", "null"] }
+        severity:
+          type: ["string", "null"]
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, null]
+        parameters:
+          type: ["array", "null"]
+          items: { $ref: "#/components/schemas/RuleParameter" }
+        inputs:
+          type: ["array", "null"]
+          items: { type: string }
+        changeNote: { type: ["string", "null"] }
+    RuleSimulationInput:
+      type: object
+      properties:
+        parameters:
+          type: array
+          items: { $ref: "#/components/schemas/SimulationParameter" }
+        market: { type: ["string", "null"] }
+    RuleSimulationSample:
+      type: object
+      required: [entityId, expected, actual, variance, wouldFlag]
+      properties:
+        entityId: { type: string }
+        invoiceNumber: { type: ["string", "null"] }
+        expected: { type: number }
+        actual: { type: number }
+        variance: { type: number }
+        wouldFlag: { type: boolean }
+    RuleSimulationResult:
+      type: object
+      required: [ruleId, version, simulatedAt, evaluated, flagged, flagRatePct, valueFlagged, currency, flaggedDelta, valueDelta, samples]
+      properties:
+        ruleId: { type: string }
+        version: { type: integer }
+        simulatedAt: { type: string, format: date-time }
+        evaluated: { type: integer }
+        flagged: { type: integer }
+        flagRatePct: { type: number }
+        valueFlagged: { type: number }
+        currency: { type: string }
+        flaggedDelta: { type: integer }
+        valueDelta: { type: number }
+        samples:
+          type: array
+          items: { $ref: "#/components/schemas/RuleSimulationSample" }
+    RuleTransitionInput:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [SUBMIT_FOR_REVIEW, APPROVE, REJECT, ACTIVATE, SUPERSEDE, ROLLBACK, RUN_TESTS]
+        reason: { type: ["string", "null"] }
+    TraceLink:
+      type: object
+      required: [objectType, objectId]
+      properties:
+        objectType:
+          type: string
+          enum: [SCREEN, API, TABLE, RULE, TEST, RELEASE, KPI]
+        objectId: { type: string }
+        label: { type: ["string", "null"] }
+        status: { type: ["string", "null"] }
+        evidence: { type: ["string", "null"] }
+    RequirementTrace:
+      type: object
+      required: [masterId, title, kind, status, links, coverage]
+      properties:
+        masterId: { type: string }
+        originalId: { type: ["string", "null"] }
+        title: { type: string }
+        description: { type: ["string", "null"] }
+        kind:
+          type: string
+          enum: [FUNCTIONAL, NON_FUNCTIONAL]
+        priority: { type: ["string", "null"] }
+        status: { type: string }
+        owner: { type: ["string", "null"] }
+        links:
+          type: array
+          items: { $ref: "#/components/schemas/TraceLink" }
+        coverage:
+          type: object
+          required: [screen, api, data, rule, test]
+          properties:
+            screen: { type: boolean }
+            api: { type: boolean }
+            data: { type: boolean }
+            rule: { type: boolean }
+            test: { type: boolean }
+    TraceabilityReport:
+      type: object
+      required: [kpis, requirements]
+      properties:
+        kpis:
+          type: object
+          required: [totalRequirements, mustCount, coveredPct, implementedPct, testedPct, gaps]
+          properties:
+            totalRequirements: { type: integer }
+            mustCount: { type: integer }
+            coveredPct: { type: number }
+            implementedPct: { type: number }
+            testedPct: { type: number }
+            gaps: { type: integer }
+        requirements:
+          type: array
+          items: { $ref: "#/components/schemas/RequirementTrace" }
+    TraceLinkInput:
+      type: object
+      required: [masterId, objectType, objectId]
+      properties:
+        masterId: { type: string }
+        objectType:
+          type: string
+          enum: [SCREEN, API, TABLE, RULE, TEST, RELEASE, KPI]
+        objectId: { type: string }
+        label: { type: ["string", "null"] }
+        status: { type: ["string", "null"] }
+        evidence: { type: ["string", "null"] }
+    AdminUser:
+      type: object
+      required: [id, name, email, personaRoles, markets, active]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string }
+        personaRoles:
+          type: array
+          items: { type: string }
+        markets:
+          type: array
+          items: { type: string }
+        active: { type: boolean }
+        lastActiveAt: { type: ["string", "null"], format: date-time }
+    UserScopeUpdate:
+      type: object
+      required: [reason]
+      properties:
+        personaRoles:
+          type: ["array", "null"]
+          items: { type: string }
+        markets:
+          type: ["array", "null"]
+          items: { type: string }
+        active: { type: ["boolean", "null"] }
+        reason: { type: string, minLength: 1 }
+    IntegrationStatus:
+      type: object
+      required: [id, name, kind, status]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string }
+        status: { type: string }
+        lastRunAt: { type: ["string", "null"], format: date-time }
+        lastError: { type: ["string", "null"] }
+    SystemHealthItem:
+      type: object
+      required: [component, status]
+      properties:
+        component: { type: string }
+        status: { type: string }
+        latencyMs: { type: ["integer", "null"] }
+        note: { type: ["string", "null"] }
+    NotificationSetting:
+      type: object
+      required: [event, channel, enabled]
+      properties:
+        event: { type: string }
+        channel: { type: string }
+        enabled: { type: boolean }
+    ReferenceDataSet:
+      type: object
+      required: [name, count, updatedAt]
+      properties:
+        name: { type: string }
+        count: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    AdminOverview:
+      type: object
+      required: [users, markets, suppliers, integrations, referenceData, notificationSettings, systemHealth]
+      properties:
+        users:
+          type: array
+          items: { $ref: "#/components/schemas/AdminUser" }
+        markets:
+          type: array
+          items: { $ref: "#/components/schemas/Market" }
+        suppliers:
+          type: array
+          items: { $ref: "#/components/schemas/SupplierRef" }
+        integrations:
+          type: array
+          items: { $ref: "#/components/schemas/IntegrationStatus" }
+        referenceData:
+          type: array
+          items: { $ref: "#/components/schemas/ReferenceDataSet" }
+        notificationSettings:
+          type: array
+          items: { $ref: "#/components/schemas/NotificationSetting" }
+        systemHealth:
+          type: array
+          items: { $ref: "#/components/schemas/SystemHealthItem" }
+    AuditPage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+    AppNotification:
+      type: object
+      required: [id, kind, title, body, status, createdAt]
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        title: { type: string }
+        body: { type: string }
+        status:
+          type: string
+          enum: [UNREAD, READ, SNOOZED]
+        createdAt: { type: string, format: date-time }
+        route: { type: ["string", "null"] }
+        entityType: { type: ["string", "null"] }
+        entityId: { type: ["string", "null"] }
+        slaDueAt: { type: ["string", "null"], format: date-time }
+    NotificationUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [UNREAD, READ, SNOOZED]
+    Market:
+      type: object
+      required: [code, name, currency, active]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        currency: { type: string }
+        active: { type: boolean }
