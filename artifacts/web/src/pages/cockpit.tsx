@@ -1,4 +1,4 @@
-import { useGetCockpit, useGetSession, useGetExceptionSummary, useGetRecoverySummary } from "@workspace/api-client-react";
+import { useGetCockpit, useGetSession, useGetExceptionSummary, useListSites, useListExceptions } from "@workspace/api-client-react";
 import { Link, useLocation } from "wouter";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { StatusBadge, SeverityBadge } from "@/components/ui/status-badge";
@@ -7,10 +7,19 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertTriangle, Download, Filter, LayoutDashboard, RefreshCw, AlertCircle } from "lucide-react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend } from "recharts";
+import { SiteAnomalyScatter } from "@/components/cockpit/site-anomaly-scatter";
+import { DqRadar } from "@/components/cockpit/dq-radar";
+import { ExceptionPareto } from "@/components/cockpit/exception-pareto";
+import { ExceptionAgeing } from "@/components/cockpit/exception-ageing";
+import { MarketRuleHeatmap } from "@/components/cockpit/market-rule-heatmap";
+import { SeverityDonut } from "@/components/cockpit/severity-donut";
 
 export default function Cockpit() {
   const { data: session } = useGetSession();
   const { data: cockpit, isLoading, error } = useGetCockpit();
+  const { data: sites } = useListSites({});
+  const { data: exceptionPage } = useListExceptions({ pageSize: 200 });
+  const { data: exceptionSummary } = useGetExceptionSummary({});
   const [, setLocation] = useLocation();
 
   if (isLoading) {
@@ -179,7 +188,29 @@ export default function Cockpit() {
         </Card>
       </div>
 
-      {/* Heatmap & Funnel Row */}
+      {/* Anomaly & Data Quality Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <SiteAnomalyScatter
+          className="lg:col-span-2"
+          sites={sites}
+          exceptions={exceptionPage?.items}
+          currency={cockpit.currency}
+          onOpenSite={(siteId) => setLocation(`/sites/${siteId}`)}
+        />
+        <DqRadar dq={cockpit.dq} />
+      </div>
+
+      {/* Leakage Drivers Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <ExceptionPareto
+          summary={exceptionSummary}
+          currency={cockpit.currency}
+          onViewAll={() => setLocation("/exceptions")}
+        />
+        <ExceptionAgeing exceptions={exceptionPage?.items} />
+      </div>
+
+      {/* Funnel & Market Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -249,6 +280,16 @@ export default function Cockpit() {
             </div>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Exception Landscape Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <MarketRuleHeatmap
+          cells={cockpit.marketHeatmap}
+          currency={cockpit.currency}
+          onOpenExceptions={() => setLocation("/exceptions")}
+        />
+        <SeverityDonut summary={exceptionSummary} currency={cockpit.currency} />
       </div>
     </div>
   );
